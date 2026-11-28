@@ -1,7 +1,7 @@
 // Run with:  node tests/test.js
 const assert = require('assert');
 const { levenshtein, matchKeyword, percentile, countWords, fmtTime, rmsToDb } = require('../web/util.js');
-const { CONFIG, chooseNudge, candidateNudges, summarise } = require('../web/engine.js');
+const { CONFIG, chooseNudge, candidateNudges, paceFromSegments, summarise } = require('../web/engine.js');
 
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('ok  -', name); }
@@ -62,6 +62,20 @@ test('summary: weakest area is the most frequent nudge; no scores', () => {
   const r = summarise({ paceSamples: [100, 120, 140], noisyMs: 15000, durationMs: 60000, nudgeCounts: { fast: 3, shout: 1, praise: 2 } });
   assert.deepStrictEqual(r, { avgPace: 120, noisePct: 25, weakest: 'fast' });
   assert.deepStrictEqual(summarise({ paceSamples: [], noisyMs: 0, durationMs: 0, nudgeCounts: {} }), { avgPace: null, noisePct: 0, weakest: null });
+});
+
+test('pace: 6 words over 3 s is 120 words/min', () => {
+  assert.strictEqual(Math.round(paceFromSegments([{ t1: 99000, words: 6, ms: 3000 }], NOW, CONFIG)), 120);
+});
+test('pace: several phrases are combined by total words / total time', () => {
+  const segs = [{ t1: 95000, words: 10, ms: 4000 }, { t1: 99000, words: 5, ms: 2500 }];
+  assert.strictEqual(Math.round(paceFromSegments(segs, NOW, CONFIG)), Math.round(15 / (6500 / 60000)));
+});
+test('pace: tiny, very short and old phrases are ignored', () => {
+  assert.strictEqual(paceFromSegments([{ t1: 99000, words: 2, ms: 3000 }], NOW, CONFIG), null);   // too few words
+  assert.strictEqual(paceFromSegments([{ t1: 99000, words: 6, ms: 1000 }], NOW, CONFIG), null);   // too short
+  assert.strictEqual(paceFromSegments([{ t1: 85000, words: 8, ms: 4000 }], NOW, CONFIG), null);   // older than the pace window
+  assert.strictEqual(paceFromSegments([], NOW, CONFIG), null);
 });
 
 console.log('\n' + passed + ' tests passed');

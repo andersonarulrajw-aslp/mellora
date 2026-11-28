@@ -24,6 +24,12 @@ const CONFIG = {
   RESTART_GAP_MIN_MS: 1200,
   RESTART_GAP_MAX_MS: 3000,
   GAUGE_MAX_WPM: 200,
+  PACE_WINDOW_MS: 8000,                            // pace uses the last 8 seconds of recognised phrases
+  PACE_MIN_WORDS: 4,                               // ignore phrases shorter than this (wild numbers)
+  PACE_MIN_MS: 2500,                               // ...or shorter than this many milliseconds
+  PACE_HOLD_MS: 6000,                              // keep showing the last pace this long when speech pauses
+  SPEECH_BELOW_BASELINE_DB: 12,                    // speech threshold never above (your normal level - 12 dB)
+  NOISE_WINDOW_MS: 30000,                          // noise floor = quietest 10% of the last 30 seconds
 };
 
 const PROBLEM_KEYS = ['noise', 'fast', 'shout', 'quiet', 'short', 'ideas', 'wait'];
@@ -59,6 +65,21 @@ function chooseNudge(s, now, mode, cfg) {
   return null;
 }
 
+/* Speaking pace in words per minute from recognised phrases.
+   Each segment is { t1, words, ms }: how many words a phrase gained, and over how many milliseconds
+   (t1 = when it last changed). Tiny or very short phrases are ignored because they give wild numbers. */
+function paceFromSegments(segments, now, cfg) {
+  cfg = cfg || CONFIG;
+  let words = 0, ms = 0;
+  for (const s of segments) {
+    if (now - s.t1 > cfg.PACE_WINDOW_MS) continue;
+    if (s.words < cfg.PACE_MIN_WORDS || s.ms < cfg.PACE_MIN_MS) continue;
+    words += s.words;
+    ms += s.ms;
+  }
+  return words > 0 && ms > 0 ? words / (ms / 60000) : null;
+}
+
 /* End-of-session numbers. No scores, no diagnosis. */
 function summarise(st) {
   const n = st.paceSamples.length;
@@ -73,5 +94,5 @@ function summarise(st) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CONFIG, PROBLEM_KEYS, candidateNudges, chooseNudge, summarise };
+  module.exports = { CONFIG, PROBLEM_KEYS, candidateNudges, chooseNudge, paceFromSegments, summarise };
 }

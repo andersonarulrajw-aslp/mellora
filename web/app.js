@@ -29,13 +29,14 @@
     rec: null, recWanted: false,
     speaking: false, ttsBusyUntil: 0,
     timer: null, askTimer: null, askTries: 0, lastTick: 0, evalMs: 0,
-    needle: 180,
+    needle: 180, recId: 0,
   };
   let X; // data for the current session
 
   function resetSession() {
     X = {
-      frames: [], speakLog: [], wordLog: [], longLog: [], restartLog: [], paceSamples: [], nudgeCounts: {},
+      frames: [], speakLog: [], segMap: {}, segList: [], lastResultT: 0, paceT: 0, calibrated: false,
+      longLog: [], restartLog: [], paceSamples: [], nudgeCounts: {},
       noiseFloor: -90, noisySince: null, shoutSince: null, quietSince: null,
       lastSpeechT: 0, lastSpeechEndT: 0, wasSpeaking: false, speakingNow: false,
       baseline: -30, calibFrames: [], calibActive: false, calibStart: 0, calibRetried: false,
@@ -225,10 +226,12 @@
     for (let i = 0; i < S.buf.length; i++) sum += S.buf[i] * S.buf[i];
     const db = rmsToDb(Math.sqrt(sum / S.buf.length));
 
-    // Noise floor = the quietest 10% of the last 10 seconds.
-    const recent = X.frames.filter((f) => now - f.t <= 10000).map((f) => f.db);
+    // Noise floor = the quietest 10% of the last 30 seconds.
+    const recent = X.frames.filter((f) => now - f.t <= CONFIG.NOISE_WINDOW_MS).map((f) => f.db);
     if (recent.length > 20) X.noiseFloor = percentile(recent, 10);
-    const threshold = Math.max(X.noiseFloor + CONFIG.SPEECH_MARGIN_DB, CONFIG.MIN_SPEECH_DBFS);
+    let threshold = Math.max(X.noiseFloor + CONFIG.SPEECH_MARGIN_DB, CONFIG.MIN_SPEECH_DBFS);
+    // Once we know your normal voice level, never let continuous talking push the threshold above it.
+    if (X.calibrated) threshold = Math.min(threshold, X.baseline - CONFIG.SPEECH_BELOW_BASELINE_DB);
     const speaking = db > threshold && !isTtsBusy();
 
     X.frames.push({ t: now, db, speaking });
@@ -263,6 +266,7 @@
     X.calibActive = false;
     if (X.calibFrames.length >= 15) {
       X.baseline = median(X.calibFrames);
+      X.calibrated = true;
       startCoaching();
     } else if (!X.calibRetried) {
       X.calibRetried = true;
@@ -270,6 +274,7 @@
     } else {
       notice(tr().errors.baseline);
       X.baseline = -30;
+      X.calibrated = true;
       startCoaching();
     }
   }
@@ -277,18 +282,27 @@
   function startCoaching() {
     const now = Date.now();
     X.startT = now; X.lastProblemT = now; X.lastPaceSampleT = now;
-    X.wordLog = []; X.longLog = []; X.restartLog = []; X.speakLog = [];
+    X.segMap = {}; X.segList = []; X.longLog = []; X.restartLog = []; X.speakLog = []; X.lastResultT = now; X.paceT = now;
     showNudge(tr().sayReady, 'info');
     speak(tr().sayReady, () => { if (S.phase === 'calibrating') setPhase('coaching'); });
   }
 
   // ---------- live coaching ----------
+  // Turn one recognised phrase into "words added" over "milliseconds". While a phrase is still being
+  // recognised, the words keep growing, which tells us the real speed. If the browser only gives the
+  // finished phrase, fall back to the speaking time measured by the microphone.
+  function segmentToPace(s) {
+    if (s.n - s.n0 >= 1 && s.t1 - s.t0 >= 1000) return { t1: s.t1, words: s.n - s.n0, ms: s.t1 - s.t0 };
+    if (s.audioMs > 0) return { t1: s.t1, words: s.n, ms: s.audioMs };
+    return null;
+  }
+
   function coachStep(now, dt) {
     const M = X.M;
     const win = 20000;
-    const words = X.wordLog.filter((w) => now - w.t <= win).reduce((a, w) => a + w.n, 0);
-    const speakSecs = X.speakLog.filter((t) => now - t <= win).length * (TICK_MS / 1000);
-    M.pace = speakSecs >= 4 && words >= 6 ? words / (speakSecs / 60) : null;
+    const p = paceFromSegments(X.segList.map(segmentToPace).filter(Boolean), now, CONFIG);
+    if (p != null) { M.pace = p; X.paceT = now; }
+    else if (now - X.paceT > CONFIG.PACE_HOLD_MS) M.pace = null; // pause in speech: keep the last reading briefly
     M.longSentences = X.longLog.filter((t) => now - t <= win).length;
     M.quickRestarts = X.restartLog.filter((t) => now - t <= 30000).length;
 
@@ -305,7 +319,8 @@
     M.noisy = X.noisySince !== null && now - X.noisySince >= CONFIG.NOISE_SECONDS * 1000;
 
     // keep the logs short
-    X.wordLog = X.wordLog.filter((w) => now - w.t <= 60000);
+    X.segList = X.segList.filter((s) => now - s.t1 <= 60000);
+    for (const k of Object.keys(X.segMap)) if (now - X.segMap[k].t1 > 60000) delete X.segMap[k];
     X.speakLog = X.speakLog.filter((t) => now - t <= 60000);
     bookkeeping(now, dt);
   }
@@ -352,10 +367,19 @@
         endSession();
         return;
       }
-      if (res.isFinal && S.phase === 'coaching') {
+      if (S.phase === 'coaching') {
         const n = countWords(text);
-        X.wordLog.push({ t: now, n });  // finished phrases only, so interim guesses are never counted twice
-        if (n > CONFIG.MAX_WORDS_PER_SENTENCE) X.longLog.push(now);
+        const key = S.recId + ':' + i; // one record per phrase, so a phrase is never counted twice
+        let seg = X.segMap[key];
+        if (!seg) {
+          const audioMs = clamp(X.speakLog.filter((t) => t > X.lastResultT).length * TICK_MS, 0, 10000);
+          seg = X.segMap[key] = { t0: now, t1: now, n0: n, n: n, audioMs, counted: false };
+          X.segList.push(seg);
+        } else if (n !== seg.n) {
+          seg.n = n; seg.t1 = now;
+        }
+        X.lastResultT = now;
+        if (res.isFinal && n > CONFIG.MAX_WORDS_PER_SENTENCE && !seg.counted) { X.longLog.push(now); seg.counted = true; }
       }
     }
   }
@@ -373,11 +397,11 @@
       };
       r.onend = () => { // Chrome stops listening every so often: restart safely
         if (!S.recWanted) return;
-        setTimeout(() => { try { r.lang = LANG_CODES[S.lang]; r.start(); } catch (err) { /* already running */ } }, 300);
+        setTimeout(() => { try { r.lang = LANG_CODES[S.lang]; S.recId += 1; r.start(); } catch (err) { /* already running */ } }, 300);
       };
       S.rec = r;
     }
-    try { S.rec.lang = LANG_CODES[S.lang]; S.rec.start(); } catch (err) { /* already running */ }
+    try { S.rec.lang = LANG_CODES[S.lang]; S.recId += 1; S.rec.start(); } catch (err) { /* already running */ }
   }
 
   function stopRecognition() {
