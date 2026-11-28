@@ -58,4 +58,4 @@ Without Docker you can also open `web/index.html` through any static server, e.g
 
 ## Credits
 
-Written during the hackathon with AI assistance (prompts dictated with Wispr Flow). Team Brain.
+Written during the hackathon with AI assistance, Claude(prompts dictated with Wispr Flow). Team Brain.
