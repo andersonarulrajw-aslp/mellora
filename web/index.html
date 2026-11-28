@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mellora</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+
+  <header class="top">
+    <h1 class="brand">Mellora</h1>
+    <div class="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="ta" aria-pressed="false">தமிழ்</button>
+      <button type="button" data-lang="en" aria-pressed="true">English</button>
+      <button type="button" data-lang="hi" aria-pressed="false">हिन्दी</button>
+    </div>
+  </header>
+  <p class="tagline" id="tagline"></p>
+
+  <section class="stage" aria-label="Live coaching">
+    <div class="status-row">
+      <span class="status" id="status"><span id="statusIcon" aria-hidden="true">●</span> <span id="statusText"></span></span>
+      <span class="sim-badge" id="simBadge" hidden></span>
+    </div>
+
+    <svg class="gauge" viewBox="0 0 300 170" role="img" aria-label="Speaking pace gauge">
+      <g id="gaugeArcs"></g>
+      <line id="needle" x1="150" y1="150" x2="40" y2="150" />
+      <circle cx="150" cy="150" r="9" class="hub" />
+    </svg>
+    <div class="pace-read">
+      <span class="pace-val" id="paceVal">—</span>
+      <span class="pace-unit" id="paceUnit"></span>
+    </div>
+    <p class="calm-text" id="calmText"></p>
+
+    <p class="nudge" id="nudge" data-kind="info" aria-live="polite"></p>
+  </section>
+
+  <section class="meters" aria-label="Loudness, noise and time">
+    <div class="meter">
+      <span class="meter-label" id="lblLoud"></span>
+      <div class="bar" aria-hidden="true"><div class="bar-fill" id="loudFill"></div><div class="bar-mark" id="loudMark"></div></div>
+      <span class="meter-state" id="loudState">—</span>
+    </div>
+    <div class="meter">
+      <span class="meter-label" id="lblNoise"></span>
+      <span class="meter-state" id="noiseState">—</span>
+    </div>
+    <div class="meter">
+      <span class="meter-label" id="lblTime"></span>
+      <span class="meter-state" id="timeVal">00:00</span>
+    </div>
+  </section>
+
+  <section class="modes" role="group" aria-label="Mode">
+    <button type="button" data-mode="hearing" aria-pressed="true"><strong id="modeHearingLabel"></strong><span id="modeHearingSub"></span></button>
+    <button type="button" data-mode="language" aria-pressed="false"><strong id="modeLanguageLabel"></strong><span id="modeLanguageSub"></span></button>
+  </section>
+
+  <section class="controls">
+    <button type="button" class="main" id="btnMain"></button>
+    <button type="button" class="ghost" id="btnDemo"></button>
+  </section>
+
+  <section class="summary" id="summary" hidden aria-live="polite">
+    <h2 id="sumTitle"></h2>
+    <dl>
+      <dt id="sumDurL"></dt><dd id="sumDur"></dd>
+      <dt id="sumPaceL"></dt><dd id="sumPace"></dd>
+      <dt id="sumNoiseL"></dt><dd id="sumNoise"></dd>
+      <dt id="sumGoodL"></dt><dd id="sumGood"></dd>
+      <dt id="sumNextL"></dt><dd id="sumNext"></dd>
+    </dl>
+  </section>
+
+  <p class="notice" id="notice" role="status"></p>
+  <p class="disclosure" id="disclosure"></p>
+</main>
+
+<script src="util.js"></script>
+<script src="engine.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
