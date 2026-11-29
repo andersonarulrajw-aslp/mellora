@@ -13,7 +13,7 @@ A hands-free voice coach for family members and carers who talk to someone who f
 docker compose up --build
 ```
 
-Then open **http://localhost:3000** in Chrome. No `.env`, no API keys, no accounts are needed.
+Then open **https://localhost:3000** in Chrome. No `.env`, no API keys, no accounts are needed.
 (The microphone only works on `localhost` or an `https://` address, not on a plain `http://` network address.)
 
 Without Docker you can also open `web/index.html` through any static server, e.g. `python3 -m http.server -d web 3000`.
